@@ -7,60 +7,22 @@
     "temperature": 0.3,
     "max_tokens": 8192,
     "throttle_sec": 1,
-    "languages": [
-      "zh",
-      "en"
-    ],
+    "languages": ["zh"],
     "analysis_concurrency": 5,
     "enrichment_concurrency": 5
   },
   "processing": {
     "profiles_dir": "profiles",
-    "default_profile": "tech-news",
+    "default_profile": "macro-policy",
     "profile_settings": {
-      "tech-news": {
-        "threshold": 7.0,
-        "topic_dedup": true
-      },
-      "tech-blog": {
-        "threshold": 4.0,
-        "topic_dedup": false
-      },
-      "finance-news": {
-        "threshold": 7.0,
-        "topic_dedup": true
-      }
+      "macro-policy": { "threshold": 7.0, "topic_dedup": true },
+      "finance-news": { "threshold": 7.0, "topic_dedup": true },
+      "tech-news": { "threshold": 7.0, "topic_dedup": true },
+      "tech-blog": { "threshold": 4.0, "topic_dedup": false }
     }
   },
   "sources": {
     "github": [
-      {
-        "type": "user_events",
-        "username": "karpathy",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "vllm-project",
-        "repo": "vllm",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "sgl-project",
-        "repo": "sglang",
-        "enabled": true,
-        "profile": "tech-news"
-      },
-      {
-        "type": "repo_releases",
-        "owner": "triton-lang",
-        "repo": "triton",
-        "enabled": true,
-        "profile": "tech-news"
-      },
       {
         "type": "trending",
         "enabled": true,
@@ -76,27 +38,60 @@
     },
     "rss": [
       {
-        "name": "Simon Willison",
-        "url": "https://simonwillison.net/atom/everything/",
+        "name": "BBC World",
+        "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
         "enabled": true,
-        "category": "ai-tools",
+        "category": "world-affairs",
+        "profile": "macro-policy"
+      },
+      {
+        "name": "BBC Business",
+        "url": "https://feeds.bbci.co.uk/news/business/rss.xml",
+        "enabled": true,
+        "category": "economy",
+        "profile": "finance-news"
+      },
+      {
+        "name": "The Guardian World",
+        "url": "https://www.theguardian.com/world/rss",
+        "enabled": true,
+        "category": "world-affairs",
+        "profile": "macro-policy"
+      },
+      {
+        "name": "The Guardian Business",
+        "url": "https://www.theguardian.com/business/rss",
+        "enabled": true,
+        "category": "economy",
+        "profile": "finance-news"
+      },
+      {
+        "name": "UN News",
+        "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+        "enabled": true,
+        "category": "world-affairs",
+        "profile": "macro-policy"
+      },
+      {
+        "name": "Federal Reserve Press",
+        "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+        "enabled": true,
+        "category": "monetary-policy",
+        "profile": "macro-policy"
+      },
+      {
+        "name": "Semianalysis",
+        "url": "https://newsletter.semianalysis.com/feed",
+        "enabled": true,
+        "category": "industry",
         "profile": "tech-news"
       },
       {
-        "name": "vLLM Blog",
-        "url": "https://vllm.ai/blog/rss.xml",
+        "name": "Foreign Affairs",
+        "url": "https://www.foreignaffairs.com/rss.xml",
         "enabled": true,
-        "category": "llm-inference",
-        "profile": "tech-blog",
-        "content_extractor": "trafilatura"
-      },
-      {
-        "name": "Sean Goedecke",
-        "url": "https://www.seangoedecke.com/rss.xml",
-        "enabled": true,
-        "category": "software-engineering",
-        "profile": "tech-blog",
-        "content_extractor": "trafilatura"
+        "category": "international-relations",
+        "profile": "macro-policy"
       },
       {
         "name": "CNBC Finance",
@@ -107,82 +102,75 @@
         "content_extractor": "trafilatura"
       },
       {
-        "name": "Semianalysis",
-        "url": "https://newsletter.semianalysis.com/feed",
+        "name": "MIT Technology Review",
+        "url": "https://www.technologyreview.com/feed/",
         "enabled": true,
-        "category": "semiconductors",
+        "category": "technology",
         "profile": "tech-news"
       },
       {
-        "name": "LWN.net",
-        "url": "https://lwn.net/headlines/full_text?key=${LWN_KEY}",
+        "name": "TechCrunch",
+        "url": "https://techcrunch.com/feed/",
         "enabled": true,
-        "category": "linux-kernel",
+        "category": "technology",
         "profile": "tech-news"
+      },
+      {
+        "name": "The Verge",
+        "url": "https://www.theverge.com/rss/index.xml",
+        "enabled": true,
+        "category": "technology",
+        "profile": "tech-blog"
+      },
+      {
+        "name": "Simon Willison",
+        "url": "https://simonwillison.net/atom/everything/",
+        "enabled": true,
+        "category": "ai-tools",
+        "profile": "tech-blog"
       }
     ],
-    "reddit": {
+    "google_news": {
       "enabled": true,
-      "subreddits": [
-        {
-          "subreddit": "MachineLearning",
-          "enabled": true,
-          "sort": "hot",
-          "time_filter": "day",
-          "fetch_limit": 10,
-          "min_score": 60,
-          "profile": "tech-news"
-        },
-        {
-          "subreddit": "LocalLLaMA",
-          "enabled": true,
-          "sort": "hot",
-          "time_filter": "day",
-          "fetch_limit": 10,
-          "min_score": 60,
-          "profile": "tech-news"
-        }
-      ],
-      "users": [],
-      "fetch_comments": 10
+      "query": "宏观经济 OR 财政政策 OR 产业政策 OR 国际关系 OR 金融监管",
+      "language": "zh",
+      "country": "CN",
+      "max_results": 60,
+      "category": "cn-macro-policy",
+      "profile": "macro-policy"
     },
-    "telegram": {
+    "gdelt": {
       "enabled": true,
-      "channels": [
-        {
-          "channel": "zaihuapd",
-          "enabled": true,
-          "fetch_limit": 20,
-          "profile": ["tech-news", "finance-news"]
-        }
-      ]
-    }
+      "query": "(macroeconomy OR \"fiscal policy\" OR \"industrial policy\" OR geopolitics OR sanctions)",
+      "mode": "ArtList",
+      "max_records": 50,
+      "timespan": "24h",
+      "category": "world-affairs",
+      "profile": "macro-policy"
+    },
+    "reddit": { "enabled": false },
+    "telegram": { "enabled": false }
   },
   "collection": {
     "time_window_hours": 24
   },
   "digest": {
-    "max_items": null,
-    "profile_order": [
-      "tech-news",
-      "tech-blog",
-      "finance-news"
-    ],
+    "max_items": 25,
+    "group_by": "category",
+    "profile_order": ["macro-policy", "finance-news", "tech-news", "tech-blog"],
     "category_groups": {},
     "default_group": "other",
-    "default_group_limit": null
+    "default_group_limit": 4
   },
   "webhook": {
     "enabled": true,
     "url_env": "HORIZON_WEBHOOK_URL",
-    "delivery": "summary_and_items",
+    "delivery": "summary",
     "overview_position": "last",
     "platform": "feishu",
     "layout": "collapsible",
     "fallback_layout": "markdown",
-    "languages": [
-      "zh"
-    ],
+    "languages": ["zh"],
     "request_body": {
       "msg_type": "interactive",
       "card": {
