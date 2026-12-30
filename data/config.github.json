@@ -15,8 +15,8 @@
     "profiles_dir": "profiles",
     "default_profile": "macro-policy",
     "profile_settings": {
-      "macro-policy": { "threshold": 7.0, "topic_dedup": true },
-      "finance-news": { "threshold": 7.0, "topic_dedup": true },
+      "macro-policy": { "threshold": 6.0, "topic_dedup": true },
+      "finance-news": { "threshold": 6.0, "topic_dedup": true },
       "tech-news": { "threshold": 7.0, "topic_dedup": true },
       "tech-blog": { "threshold": 4.0, "topic_dedup": false }
     }
@@ -64,13 +64,6 @@
         "enabled": true,
         "category": "economy",
         "profile": "finance-news"
-      },
-      {
-        "name": "UN News",
-        "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
-        "enabled": true,
-        "category": "world-affairs",
-        "profile": "macro-policy"
       },
       {
         "name": "Federal Reserve Press",
@@ -155,12 +148,25 @@
     "time_window_hours": 24
   },
   "digest": {
-    "max_items": 25,
+    "max_items": 20,
     "group_by": "category",
     "profile_order": ["macro-policy", "finance-news", "tech-news", "tech-blog"],
-    "category_groups": {},
+    "category_groups": {
+      "macro_world": {
+        "limit": 8,
+        "categories": ["world-affairs", "macro-policy", "monetary-policy", "development", "international-relations", "cn-macro-policy"]
+      },
+      "finance": {
+        "limit": 5,
+        "categories": ["economy", "finance"]
+      },
+      "tech_industry": {
+        "limit": 5,
+        "categories": ["technology", "ai-tools", "industry", "github-trending"]
+      }
+    },
     "default_group": "other",
-    "default_group_limit": 4
+    "default_group_limit": 3
   },
   "webhook": {
     "enabled": true,
