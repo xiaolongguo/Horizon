@@ -23,6 +23,7 @@ rather than process the item with all of them.
 | `finance-news` | Markets, macroeconomics, company finance, and economically material policy | Summary and background; direct impact when useful |
 | `ai-creator` | AI developments with potential for content creation | Summary; timely hooks, content angles, and community discussion when useful |
 | `flightsim-news` | Consumer flight simulation: simulators, add-ons, hardware, online networks, and their communities | Concrete changes and necessary background, with what it means for simmers and community discussion when useful |
+| `science-news` | Studies, preprints, clinical trials, space missions, research integrity, and science policy | Findings in plain language and necessary background, with the strength and limits of the evidence and community discussion when useful |
 
 Start with a built-in profile, then adjust its prompts or blocks to match your reading needs.
 
@@ -398,7 +399,9 @@ where different treatments of the same subject should remain separate:
 Topic deduplication runs within each resolved profile. Disabling it does not
 disable the orchestrator's earlier URL deduplication: items with the same
 normalized URL and requested profile or candidate list are still merged before
-analysis. Different requested routes stay separate at that stage; individual
+analysis. For arXiv, abstract and PDF links with the same identifier count as
+one URL. A link to a specific version stays distinct from a link to the latest
+version. Different requested routes stay separate at that stage; individual
 scrapers may also deduplicate their results before routing.
 
 ## Localized Output

@@ -2,20 +2,22 @@
 
 import asyncio
 import logging
-import os
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime
 from html import unescape
 from typing import List, Optional
 
-from dateutil.parser import isoparse
 import httpx
+from dateutil.parser import isoparse
 from rich.markup import escape
 
-from .base import BaseScraper, FetchResult
+from ..common.environment import getenv
+from ..common.datetime import ensure_utc
 from ..models import Comment, ContentItem, SourceType, TwitterConfig
 from ..processing.content import comment_identity
+from .base import BaseScraper, FetchResult
+from .social import tweet_title
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +87,7 @@ class TwitterScraper(BaseScraper):
             logger.debug("No Twitter users or keywords configured, skipping.")
             return result
 
-        token = os.environ.get(self.config.apify_token_env)
+        token = getenv(self.config.apify_token_env)
         if not token:
             result.fail("credentials", ValueError(f"Missing environment variable: {self.config.apify_token_env}"))
             return result
@@ -143,12 +145,19 @@ class TwitterScraper(BaseScraper):
                 items.append(parsed)
         return items
 
+    @staticmethod
+    def _apify_headers(token: str) -> dict[str, str]:
+        """Authenticate with the Authorization header so the token stays out of URLs."""
+        return {"Authorization": f"Bearer {token}"}
+
     async def _start_run_with_payload(
         self, token: str, payload: dict
     ) -> tuple[Optional[str], Optional[str]]:
-        url = f"{_APIFY_BASE}/acts/{self.config.actor_id}/runs?token={token}"
+        url = f"{_APIFY_BASE}/acts/{self.config.actor_id}/runs"
         try:
-            resp = await self.client.post(url, json=payload, timeout=30.0)
+            resp = await self.client.post(
+                url, headers=self._apify_headers(token), json=payload, timeout=30.0
+            )
             resp.raise_for_status()
             data = resp.json()["data"]
             run_id = data["id"]
@@ -172,12 +181,15 @@ class TwitterScraper(BaseScraper):
         )
 
     async def _wait_for_run(self, token: str, run_id: str) -> bool:
-        url = f"{_APIFY_BASE}/actor-runs/{run_id}?token={token}"
+        url = f"{_APIFY_BASE}/actor-runs/{run_id}"
+        headers = self._apify_headers(token)
         deadline = time.monotonic() + _MAX_WAIT
         while (remaining := deadline - time.monotonic()) > 0:
             try:
                 async with asyncio.timeout(remaining):
-                    resp = await self.client.get(url, timeout=min(10.0, remaining))
+                    resp = await self.client.get(
+                        url, headers=headers, timeout=min(10.0, remaining)
+                    )
                 if time.monotonic() >= deadline:
                     break
                 resp.raise_for_status()
@@ -188,7 +200,12 @@ class TwitterScraper(BaseScraper):
                     logger.error(f"Apify run {run_id} ended with status: {status}")
                     return False
             except Exception as exc:
-                logger.warning(f"Error polling Apify run {run_id}: {exc}")
+                # Keep polling warnings concise without raw exception text.
+                reason = (
+                    f"HTTP {exc.response.status_code}"
+                    if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+                )
+                logger.warning("Error polling Apify run %s: %s", run_id, reason)
             remaining = deadline - time.monotonic()
             if remaining > 0:
                 await asyncio.sleep(min(_POLL_INTERVAL, remaining))
@@ -196,9 +213,11 @@ class TwitterScraper(BaseScraper):
         return False
 
     async def _fetch_dataset(self, token: str, dataset_id: str) -> list:
-        url = f"{_APIFY_BASE}/datasets/{dataset_id}/items?token={token}"
+        url = f"{_APIFY_BASE}/datasets/{dataset_id}/items"
         try:
-            resp = await self.client.get(url, timeout=30.0)
+            resp = await self.client.get(
+                url, headers=self._apify_headers(token), timeout=30.0
+            )
             resp.raise_for_status()
             rows = resp.json()
             if not isinstance(rows, list):
@@ -212,7 +231,7 @@ class TwitterScraper(BaseScraper):
         if not self.config.fetch_reply_text:
             return []
 
-        token = os.environ.get(self.config.apify_token_env)
+        token = getenv(self.config.apify_token_env)
         if not token:
             return []
 
@@ -324,10 +343,8 @@ class TwitterScraper(BaseScraper):
             except ValueError:
                 published_at = isoparse(created_at_str)
 
-            if published_at.tzinfo is None:
-                published_at = published_at.replace(tzinfo=timezone.utc)
-
-            if published_at < since:
+            published_at = ensure_utc(published_at)
+            if published_at < ensure_utc(since):
                 return None
 
             tweet_id = str(item.get("id_str") or item.get("id") or "")
@@ -371,14 +388,10 @@ class TwitterScraper(BaseScraper):
                 else:
                     url = f"https://twitter.com/{screen_name}/status/{numeric_id}"
 
-            title_body = text[:50].replace("\n", " ").strip()
-            if len(text) > 50:
-                title_body += "..."
-
             return ContentItem(
                 id=self._generate_id(SourceType.TWITTER.value, "tweet", numeric_id),
                 source_type=SourceType.TWITTER,
-                title=f"@{screen_name}: {title_body}",
+                title=tweet_title(screen_name, text),
                 url=url,
                 content=text,
                 author=author,

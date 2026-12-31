@@ -11,6 +11,11 @@ from ..storage.manager import safe_output_path
 _JEKYLL_ENDRAW_RE = re.compile(r"\{%-?\s*endraw\s*-?%\}", re.IGNORECASE)
 
 
+def style_metadata_line(role: str, text: str) -> str:
+    """Attach a kramdown block class without changing inline Markdown or RTL text."""
+    return f"{text}\n{{: .{role}-line}}"
+
+
 def _escape_jekyll_liquid(content: str) -> str:
     """Wrap the body in raw tags, rendering embedded endraw tags literally."""
     if not content:
@@ -40,7 +45,7 @@ def save_pages_post(summary: str, date: str, lang: str) -> Path:
         "layout: default\n"
         f'title: "Horizon Summary: {date} ({lang.upper()})"\n'
         f"date: {date}\n"
-        f"lang: {lang}\n"
+        f'lang: "{lang}"\n'  # The quotes stop YAML from reading Norwegian "no" as false.
         "---\n\n"
     )
 

@@ -10,7 +10,7 @@ def http_link(value: object) -> str | None:
         return None
     try:
         parsed = urlsplit(raw)
-        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
             return None
         parsed.port  # Accessing the property validates the port.
     except (TypeError, ValueError):
@@ -19,5 +19,14 @@ def http_link(value: object) -> str | None:
 
 
 def encode_digest_url(url: str) -> str:
-    """Encode Markdown delimiters such as parentheses, preserving existing escapes."""
-    return quote(url, safe=":/?#[]@!$&'*,;=~%+")
+    """Encode Markdown delimiters such as parentheses, preserving existing escapes.
+
+    Square brackets are kept only in the host, where IPv6 addresses need them.
+    """
+    encoded = quote(url, safe=":/?#[]@!$&'*,;=~%+")
+    try:
+        host = urlsplit(encoded).netloc
+    except ValueError:
+        return encoded
+    before, separator, after = encoded.partition(f"//{host}")
+    return before + separator + after.replace("[", "%5B").replace("]", "%5D")

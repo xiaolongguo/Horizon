@@ -91,6 +91,18 @@ def test_author_feed_and_keyword_search():
     assert search.profile == "tech-news"
 
 
+@pytest.mark.parametrize("handle", ["handle.invalid", ""])
+def test_post_link_uses_did_when_author_has_no_resolvable_handle(handle):
+    author = {"did": "did:plc:jay", "handle": handle, "displayName": "Jay"}
+    payload = {"posts": [post("abc", author=author)]}
+    result = fetch(lambda _: httpx.Response(200, json=payload), keywords=[SEARCH])
+
+    item, = result.items
+    assert str(item.url) == "https://bsky.app/profile/did:plc:jay/post/abc"
+    assert item.metadata["handle"] == "did:plc:jay"
+    assert item.author == "Jay"
+
+
 @pytest.mark.parametrize("include", [False, True])
 def test_author_filters_and_limit(include):
     payload = feed(
@@ -112,6 +124,63 @@ def test_author_filters_and_limit(include):
     user = dict(USER, exclude_replies=not include, exclude_reposts=not include, min_likes=5, fetch_limit=2)
     result = fetch(handler, users=[user])
     assert [p.title for p in result.items] == (["reply", "repost"] if include else ["original", "another"])
+    if include:
+        repost = result.items[1]
+        assert repost.metadata["original_published_at"] == repost.published_at.isoformat()
+        assert "reposted_at" not in repost.metadata
+
+
+def test_short_pages_count_returned_posts_before_filtering():
+    requests = []
+
+    def handler(request):
+        params = request.url.params
+        page = len(requests)
+        limit = int(params["limit"])
+        requests.append((params.get("cursor"), limit))
+        posts = [post(f"{page}-{i}") for i in range(60 if page == 0 else limit)]
+        if page == 0:
+            posts[0]["likeCount"] = 0
+        return httpx.Response(200, json={**feed(*posts), "cursor": str(page + 1)})
+
+    result = fetch(handler, users=[dict(USER, fetch_limit=190, min_likes=1)])
+    assert requests == [(None, 100), ("1", 100), ("2", 30)]
+    assert len(result.items) == 189
+
+
+@pytest.mark.parametrize("limit,old,expected_calls", [(30, False, 1), (200, True, 1), (200, False, 2)])
+def test_paging_stops_at_limit_window_or_http_error(limit, old, expected_calls):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if len(calls) > 1:
+            return httpx.Response(500)
+        posts = [post("recent")]
+        if old:
+            date = "2026-12-20T09:00:00Z"
+            posts.append(post("old", indexedAt=date, record={"text": "old", "createdAt": date}))
+        return httpx.Response(200, json={**feed(*posts), "cursor": "next"})
+
+    result = fetch(handler, users=[dict(USER, fetch_limit=limit)])
+    assert len(calls) == expected_calls
+    assert result.status == "success"
+    assert [item.title for item in result.items] == ["recent"]
+
+
+def test_repost_time_decides_the_collection_window():
+    old = {"text": "old post", "createdAt": "2026-12-01T00:00:00Z"}
+    payload = feed(post("recent-repost", record=old), post("old-repost", record=old))
+    for entry, reposted_at in zip(payload["feed"], ["2026-12-26T09:00:00Z", "2026-12-24T09:00:00Z"], strict=True):
+        entry["reason"] = {"$type": "app.bsky.feed.defs#reasonRepost", "indexedAt": reposted_at}
+
+    result = fetch(lambda _: httpx.Response(200, json=payload), users=[dict(USER, exclude_reposts=False)])
+
+    item, = result.items
+    assert item.id.endswith("/recent-repost")
+    assert item.published_at == datetime(2026, 12, 26, 9, tzinfo=UTC)
+    assert item.metadata["original_published_at"] == "2026-12-01T00:00:00+00:00"
+    assert item.metadata["reposted_at"] == item.published_at.isoformat()
 
 
 def test_embeds_and_malformed_posts():
@@ -138,6 +207,51 @@ def test_embeds_and_malformed_posts():
     assert "Headline" in both.content and "Quoted post" in both.content
 
 
+def test_image_descriptions_keep_posts_without_text():
+    images = {"images": [{"alt": "Chart: 3x faster"}, {"alt": ""}, {"alt": "Table of results"}]}
+    payload = {
+        "posts": [
+            post("images", "", embed=images),
+            post("video", "", embed={"alt": "Demo of the robot. " + "x" * 90}),
+            post("text", "Our results", embed={"record": {}, "media": images}),
+            post("quote", "", embed={"record": {"record": {"value": {"text": "Quoted post"}}}, "media": images}),
+            post("no-description", "", embed={"images": [{"alt": ""}]}),
+        ]
+    }
+    result = fetch(lambda _: httpx.Response(200, json=payload), keywords=[SEARCH])
+    assert [(item.title, item.content) for item in result.items] == [
+        ("Chart: 3x faster", "Chart: 3x faster\nTable of results"),
+        ("Demo of the robot.", "Demo of the robot. " + "x" * 90),
+        ("Our results", "Our results\n\nMedia description:\nChart: 3x faster\nTable of results"),
+        ("Quoted post", "Quoted post\n\nMedia description:\nChart: 3x faster\nTable of results"),
+    ]
+
+
+def test_facet_links_append_after_original_text():
+    # Labels and shortened stubs stay as written; the complete URI is
+    # appended only when it is not already in the text or the link card.
+    uri = "https://example.com/very/long/path/to/the/full-article?ref=bluesky"
+    card_uri = "https://example.com/card"
+
+    def facet(url):
+        return {"features": [{"$type": "app.bsky.richtext.facet#link", "uri": url}]}
+
+    label = post("label", "Read Now", embed={"external": {"uri": card_uri, "title": "Card"}})
+    label["record"]["facets"] = [
+        facet(uri), facet(uri), facet(card_uri), facet("javascript:alert(1)"), facet("https://example.com:bad"), facet("https://:443/item"),
+    ]
+    existing = post("already", f"See {uri}")
+    existing["record"]["facets"] = [facet(uri)]
+    payload = {"posts": [label, existing]}
+
+    result = fetch(lambda _: httpx.Response(200, json=payload), keywords=[SEARCH])
+
+    labelled, already = result.items
+    assert labelled.title == "Read Now"
+    assert labelled.content == f"Read Now\n{uri}\n\nCard\n{card_uri}"
+    assert already.content == f"See {uri}"
+
+
 def test_same_uri_keeps_distinct_profiles_and_prefers_config_order():
     async def handler(request):
         assert str(request.url).startswith("https://custom.example/api/xrpc/")
@@ -161,10 +275,8 @@ def test_same_uri_keeps_distinct_profiles_and_prefers_config_order():
     assert [sub_source_label(item) for item in result.items] == ["@jay.bsky.social", "search:finance"]
 
 
-@pytest.mark.parametrize("header, delay", [("3", 3), ("99999", 60)])
-def test_rate_limit_retries_once(monkeypatch, header, delay):
-    sleep = AsyncMock()
-    monkeypatch.setattr("src.scrapers.bluesky.asyncio.sleep", sleep)
+@pytest.mark.parametrize("header, waits", [("3", [3]), ("60", [60]), ("99999", [])])
+def test_rate_limit_retries_once_within_budget(scraper_sleep, header, waits):
     responses = iter(
         [
             httpx.Response(429, headers={"Retry-After": header}),
@@ -172,8 +284,8 @@ def test_rate_limit_retries_once(monkeypatch, header, delay):
         ]
     )
     result = fetch(lambda _: next(responses), users=[USER])
-    sleep.assert_awaited_once_with(delay)
-    assert result.status == "success"
+    assert [call.args[0] for call in scraper_sleep.await_args_list] == waits
+    assert result.status == ("success" if waits else "failure")
 
 
 def test_invalid_or_disabled_targets():
@@ -223,15 +335,3 @@ def test_collector_preserves_posts_and_reports_failed_targets():
     assert outcome.status == "partial_failure"
     assert [item.title for item in outcome.items] == ["ok"]
     assert set(outcome.failures) == {"missing.test", "search:open source"}
-
-
-@pytest.mark.parametrize("prefix, title", [
-    ("GPT-6.3 is out. ", "GPT-6.3 is out."),
-    ("Ask @jay.bsky.social! ", "Ask @jay.bsky.social!"),
-    ("It works!🔥 ", "It works!"),
-    ("What?! Really ", "What?!"),
-    ("模型发布了。", "模型发布了。"),
-    ("", "x" * 80),
-])
-def test_long_post_title_ends_at_a_sentence(prefix, title):
-    assert BlueskyScraper._make_title(prefix + "x" * 90 + ". End") == title

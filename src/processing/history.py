@@ -27,11 +27,19 @@ _ITEM = re.compile(
 )
 _TAG_LABELS = "|".join(re.escape(labels["tags"]) for labels in LABELS.values())
 _TAGS = re.compile(rf"^\*\*(?:{_TAG_LABELS})\*\*[:：]\s*(.*)$", re.MULTILINE)
+# A source name can include a Markdown-escaped underscore, e.g. google\_news.
+_SOURCE_LINE = re.compile(r"^(?:[a-z]|\\?_)+ · ")
+
+# Search-only normalization. NFKC would also conflate technical terms like X² and X2.
+_FULLWIDTH_ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+_ARABIC_VOWEL_SIGNS = re.compile("[\u064b-\u065f\u0670]")
+_STOP_WORDS = set("a an and are as at be by for from in is it of on or the to was with".split())
+
 # A word ends where the script changes: Arabic writes "and" or "to" together with the next
 # word, also with a Latin name, and Japanese writes kana right behind kanji.
 # Group 1 is indexed in pairs of characters: Chinese and Japanese have no spaces, and
 # Korean words carry endings.
-_LATIN = "0-9a-z\u00e0-\u00f6\u00f8-\u02af\u1e00-\u1eff"  # with digits and accents
+_LATIN = "0-9a-z\u00e0-\u00f6\u00f8-\u02af\u1e00-\u1eff"
 _HAN = "\u3005-\u3007\u3400-\u9fff"
 _KANA = "\u3041-\u30fa\u30fc-\u30ff"  # without the middle dot
 _HANGUL = "\uac00-\ud7a3"
@@ -40,7 +48,6 @@ _WORDS = re.compile(
     rf"|[{_LATIN}]+(?:\.[{_LATIN}]+)*[+#]*"
     rf"|[^\W_{_LATIN}{_HAN}{_KANA}{_HANGUL}]+"
 )
-_STOP_WORDS = set("a an and are as at be by for from in is it of on or the to was with".split())
 
 
 def _plain_text(text: str) -> str:
@@ -50,12 +57,20 @@ def _plain_text(text: str) -> str:
 
 def _tokenize(text: str) -> list[str]:
     """Use whole words and overlapping CJK bigrams, without a segmenter."""
+    # Strip optional marks before splitting words. Fold width last: it preserves
+    # character offsets, so we can still distinguish fullwidth ＩＴ from English it.
+    text = unicodedata.normalize("NFC", text).casefold()
+    # İ casefolds to i plus a combining dot, which would split İstanbul into i and stanbul.
+    text = text.replace("i\u0307", "i")
+    text = _ARABIC_VOWEL_SIGNS.sub("", text)
+    normalized = text if text.isascii() else text.translate(_FULLWIDTH_ASCII)
+
     terms = []
-    for match in _WORDS.finditer(unicodedata.normalize("NFC", text).casefold()):
+    for match in _WORDS.finditer(normalized):
         word = match[0]
         if match[1] and len(word) > 1:
             terms.extend(word[index:index + 2] for index in range(len(word) - 1))
-        elif word not in _STOP_WORDS:
+        elif text[match.start():match.end()] not in _STOP_WORDS:
             terms.append(word)
     return terms
 
@@ -102,7 +117,7 @@ def _read_entries(directory: Path) -> list[HistoryEntry]:
             summary = re.split(r"\n\s*\n", body, maxsplit=1)[0]
             # Only the leading main summary is evidence. Exclude background,
             # previous history callbacks, comments, and reference lists.
-            if summary.startswith(("#", "<", "*")) or re.match(r"^[a-z_]+ · ", summary):
+            if summary.startswith(("#", "<", "*")) or _SOURCE_LINE.match(summary):
                 summary = ""
             title, url = _plain_text(heading[1]), html.unescape(heading[2])
             summary = _plain_text(summary)
@@ -119,20 +134,23 @@ def _rank(entries: list[HistoryEntry], query: str) -> list[HistoryEntry]:
         return []
     lengths = [sum(entry.terms.values()) for entry in entries]
     average_length = sum(lengths) / len(entries) or 1
-    idf = {}
+    scores = [0.0] * len(entries)
     for term in terms:
-        frequency = sum(term in entry.terms for entry in entries)
-        idf[term] = math.log(1 + (len(entries) - frequency + 0.5) / (frequency + 0.5))
+        # Reuse the matches counted for IDF. Entries without this term add zero.
+        matches = [
+            (index, count)
+            for index, entry in enumerate(entries)
+            if (count := entry.terms.get(term))
+        ]
+        if not matches:
+            continue
+        frequency = len(matches)
+        idf = math.log(1 + (len(entries) - frequency + 0.5) / (frequency + 0.5))
+        for index, count in matches:
+            normalization = 1.5 * (0.25 + 0.75 * lengths[index] / average_length)
+            scores[index] += idf * count * 2.5 / (count + normalization)
 
-    scored = []
-    for entry, length in zip(entries, lengths):
-        score = 0.0
-        normalization = 1.5 * (0.25 + 0.75 * length / average_length)
-        for term in terms:
-            frequency = entry.terms[term]
-            score += idf[term] * frequency * 2.5 / (frequency + normalization)
-        if score > 0:
-            scored.append((score, entry))
+    scored = [(score, entry) for score, entry in zip(scores, entries) if score > 0]
     scored.sort(key=lambda pair: (pair[0], pair[1].digest_date), reverse=True)
     return [entry for _, entry in scored]
 

@@ -19,9 +19,16 @@ incident isn't required: if you use a mock, explain how the input can arise
 in supported use, for example by linking to an upstream API contract.
 
 AI-assisted reports are welcome. Please verify the behavior yourself and
-distinguish what you observed from what you inferred. We may close reports
-as **not planned** if they only demonstrate a hypothetical state with no
-clear impact on users. New evidence is welcome on the original issue.
+distinguish what you observed from what you inferred. Avoid filing batches of
+speculative issues from automated scans. We prioritize reproducible problems
+that affect real-world use.
+
+Use **one issue** for examples that share a root cause or show the same
+failure in one module. If an issue already covers the problem, add your
+example there. Keep unrelated bugs separate.
+
+We may close reports as **not planned** if they only demonstrate a hypothetical
+state with no clear impact on users. New evidence is welcome on the original issue.
 
 ## Code Contributions
 
@@ -36,8 +43,17 @@ Please keep pull requests focused and easy to review.
 
 ### README translations
 
-The [English README](README.md) is the source of truth. Community translations
-may lag behind it. Feature PRs only need to update the English version.
+The [English README](README.md) is the source of truth. We welcome community
+translations in any language, including AI-assisted translations.
+
+Before merging, we require a human review of the translated text against the
+English README for accuracy and natural phrasing. You can do this yourself if
+you’re fluent in the target language. Please confirm the review in the PR
+description or a comment.
+
+Contributing a translation doesn’t commit you to maintaining it. Feature PRs
+only need to update the English version. Community translations may lag behind,
+and maintainers may remove translations that are substantially out of date.
 
 To add a language:
 
@@ -49,6 +65,18 @@ To add a language:
    intact. Release automation discovers these files and adds major and minor
    release headlines automatically. You can translate the headlines without
    changing their version tags or links.
+
+### Digest translations
+
+Copy [en.json](src/ai/locales/en.json) to `src/ai/locales/<language-tag>.json`
+(for example, `ur-Latn.json`). Set `direction` to `ltr` or `rtl` for the script.
+Translate every label, keeping the Markdown and named arguments. You can reorder
+arguments and adapt dates: `{dt.day}` and `{dt:%d}` both use `dt`.
+For localized section headings, add the tag to `display_names` in each relevant
+`profiles/<id>/profile.json`.
+
+Run `uv run pytest tests/test_summarizer.py tests/test_rtl_layout.py` and confirm
+in the PR that a fluent speaker reviewed the translation.
 
 ### Where to put code
 
